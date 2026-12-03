@@ -277,7 +277,16 @@ enum ItemEditing {
         items: [Item],
         store: Store,
         customs: [CustomDepartment] = []
-    ) -> [(dept: String, ids: [String])] {
-        ListGrouping.groups(items: items, store: store, customs: customs).map { ($0.dept, $0.items.map(\.id)) }
+    ) -> [DeptIDs] {
+        ListGrouping.groups(items: items, store: store, customs: customs).map {
+            DeptIDs(dept: $0.dept, ids: $0.items.map(\.id))
+        }
+    }
+
+    /// Anzeige-Struktur einer Abteilung; `Equatable`, damit Vorher/Nachher verglichen werden kann
+    /// (Arrays aus Tupeln sind in Swift nicht mit `==` vergleichbar).
+    struct DeptIDs: Equatable {
+        let dept: String
+        let ids: [String]
     }
 }
