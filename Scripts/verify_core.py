@@ -462,6 +462,16 @@ def test_sources() -> None:
     edit_list = extract_some_view(content, "editList")
     if ".onDelete" not in edit_list or "onMove" not in edit_list:
         fail("ContentView editList must keep onDelete swipe and onMove reorder")
+    if "onMove" not in walk_list or "moveWalkRows" not in walk_list:
+        fail("Geh-Modus list must attach onMove and call moveWalkRows")
+    if "editMode" in walk_list:
+        fail("Geh-Modus must not pin editMode (long-press drag without edit chrome)")
+    if "moveDisabled(langfrFilter != .alle)" not in walk_list:
+        fail("Geh-Modus drag must stay disabled unless the hourglass filter is Alle")
+    if "hidingCompleted: hideCompleted" not in walk_list:
+        fail("Geh-Modus drag must pass the eye filter so hidden completed rows are not index targets")
+    if "moveDisabled(true)" not in walk_list:
+        fail("Geh-Modus headers must be moveDisabled")
     if re.search(r'Picker\(\s*"Laden"', content):
         fail("toolbar must not use Picker for store selection")
     if "store.setStore(s.id)" not in content:
@@ -501,6 +511,10 @@ def test_sources() -> None:
     editing = (ROOT / "Sources/Shared/ItemEditing.swift").read_text()
     if "func moveRows" not in editing:
         fail("ItemEditing missing cross-dept moveRows")
+    if "displayedRows" not in editing:
+        fail("ItemEditing.moveRows must accept the visible row list (displayedRows)")
+    if "func moveWalkRows" not in store:
+        fail("ShoppingStore missing moveWalkRows for Geh-Modus drag")
     if "Backup teilen" not in content:
         fail("overflow menu missing Backup teilen")
     if "Liste teilen" not in content:
@@ -561,8 +575,10 @@ def test_sources() -> None:
     if '.alert("Einkaufsliste speichern"' not in content:
         fail("save-list alert title must be Einkaufsliste speichern")
     desc = (ROOT / "Description.md").read_text()
-    if "Build 90" not in desc or "CURRENT_PROJECT_VERSION" not in desc:
-        fail("Description.md must name Build 90 / CURRENT_PROJECT_VERSION")
+    if "Build 91" not in desc or "CURRENT_PROJECT_VERSION" not in desc:
+        fail("Description.md must name Build 91 / CURRENT_PROJECT_VERSION")
+    if "moveWalkRows" not in desc or "offen vor erledigt" not in desc:
+        fail("Description.md must document Geh-Modus moveWalkRows and open-before-completed sort")
     if "iphoneStoreLabel" not in desc:
         fail("Description.md must document the iPhone store label iphoneStoreLabel")
     if "Nicht die Auge-/Stundenglas-Sicht" in desc:
@@ -1097,6 +1113,8 @@ def test_sources() -> None:
         fail("ListGrouping missing walkListRows (store + position ids)")
     if "hidingCompleted" not in models:
         fail("ListGrouping.walkListRows must accept hidingCompleted")
+    if "if a.done != b.done { return !a.done }" not in models:
+        fail("ListGrouping.sortItems must order open items before completed")
     if "func visibleGroups" not in models:
         fail("ListGrouping missing visibleGroups for Geh-Modus and Liste teilen")
     if "func progressLabel(groups:" not in models:
@@ -1133,6 +1151,14 @@ def test_sources() -> None:
         fail("tests must cover removeMapping")
     if "testExportKeepsMappingsField" not in tests or "testFixtureKeepsMappingsAndExportUsesSameField" not in tests:
         fail("tests must cover backup still containing mappings (not a second field)")
+    if "testCompletedItemsSortBelowOpenInsideDept" not in tests:
+        fail("tests must sort completed items below open items inside a department")
+    if "testMoveWalkRowsWithHiddenCompletedReordersVisibleOpens" not in tests:
+        fail("tests must move walk rows while completed items are hidden")
+    if "testMoveWalkRowsWithHiddenCompletedCanChangeDept" not in tests:
+        fail("tests must move a walk row into another department while completed items are hidden")
+    if "testToggleDoneDoesNotChangeOrdAndUncheckRestoresSlot" not in tests:
+        fail("tests must keep ord when toggling done and restore the slot when reopened")
     if "testWalkListRowsHidingCompletedDropsDoneItemsAndEmptyHeaders" not in tests:
         fail("tests must cover walkListRows hidingCompleted dropping done items and empty headers")
     if "testWalkListRowsHidingCompletedEmptyWhenAllDone" not in tests:
@@ -1159,8 +1185,10 @@ def test_sources() -> None:
         fail("ListGrouping.groups must walk StoreLayout.sanitized")
     if "shown = aisles.contains" in models or 'shown = aisles.contains(home) ? home : "sonstiges"' in models:
         fail("groups must not remap leftover depts into sonstiges")
-    if "CURRENT_PROJECT_VERSION = 90" not in pbx:
-        fail("CURRENT_PROJECT_VERSION must be 90")
+    if "CURRENT_PROJECT_VERSION = 91" not in pbx:
+        fail("CURRENT_PROJECT_VERSION must be 91")
+    if "CURRENT_PROJECT_VERSION = 90" in pbx:
+        fail("stale CURRENT_PROJECT_VERSION 90 still in pbxproj")
     if "CURRENT_PROJECT_VERSION = 89" in pbx:
         fail("stale CURRENT_PROJECT_VERSION 89 still in pbxproj")
     if "CURRENT_PROJECT_VERSION = 88" in pbx:
@@ -1318,8 +1346,10 @@ def test_sources() -> None:
     if "CURRENT_PROJECT_VERSION = 8;" in pbx:
         fail("stale CURRENT_PROJECT_VERSION 8 still in pbxproj")
     yml = (ROOT / "project.yml").read_text()
-    if "CURRENT_PROJECT_VERSION: 90" not in yml:
-        fail("project.yml CURRENT_PROJECT_VERSION must be 90")
+    if "CURRENT_PROJECT_VERSION: 91" not in yml:
+        fail("project.yml CURRENT_PROJECT_VERSION must be 91")
+    if "CURRENT_PROJECT_VERSION: 90" in yml:
+        fail("stale CURRENT_PROJECT_VERSION 90 still in project.yml")
     if "CURRENT_PROJECT_VERSION: 89" in yml:
         fail("stale CURRENT_PROJECT_VERSION 89 still in project.yml")
     if "CURRENT_PROJECT_VERSION: 88" in yml:
@@ -1728,8 +1758,8 @@ def test_watch_complication() -> None:
         fail("tests must cover Gauge progress 0…1 including empty = 0")
     if "DEVELOPMENT_TEAM = WV26CSTDDR" not in pbx:
         fail("DEVELOPMENT_TEAM must stay WV26CSTDDR")
-    if pbx.count("CURRENT_PROJECT_VERSION = 90") < 8:
-        fail("all app/extension targets need CURRENT_PROJECT_VERSION 90")
+    if pbx.count("CURRENT_PROJECT_VERSION = 91") < 8:
+        fail("all app/extension targets need CURRENT_PROJECT_VERSION 91")
     circular = extract_some_view(widget, "circular")
     rectangular = extract_some_view(widget, "rectangular")
     inline = extract_some_view(widget, "inline")

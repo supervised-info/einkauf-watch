@@ -190,6 +190,53 @@ final class GroupingTests: XCTestCase {
         XCTAssertEqual(groups.first { $0.dept == "obst" }?.id, "edeka|obst")
     }
 
+    /// Erledigte stehen unter den offenen, auch wenn ihr `ord` kleiner ist. Unter sich weiter nach `ord`.
+    func testCompletedItemsSortBelowOpenInsideDept() {
+        let items = [
+            Item(id: "done-low", name: "Milch", dept: "obst", done: true, added: 1, ord: 1),
+            Item(id: "open-late", name: "Birne", dept: "obst", done: false, added: 9, ord: 50),
+            Item(id: "open-early", name: "Apfel", dept: "obst", done: false, added: 3, ord: 10),
+            Item(id: "done-high", name: "Käse", dept: "obst", done: true, added: 2, ord: 20)
+        ]
+        let store = Store.seeds.first { $0.id == "edeka" }!
+        let ids = ListGrouping.groups(items: items, store: store).first { $0.dept == "obst" }?.items.map(\.id)
+        XCTAssertEqual(ids, ["open-early", "open-late", "done-low", "done-high"])
+    }
+
+    func testToggleDoneDoesNotChangeOrdAndUncheckRestoresSlot() {
+        var state = AppState.seed
+        state.items = [
+            Item(id: "a", name: "Apfel", dept: "obst", done: false, added: 1, ord: 1),
+            Item(id: "c", name: "Milch", dept: "obst", done: false, added: 2, ord: 2),
+            Item(id: "b", name: "Birne", dept: "obst", done: false, added: 3, ord: 3)
+        ]
+        let store = ShoppingStore(state: state, enableSync: false)
+        store.toggle("c")
+        XCTAssertEqual(store.state.items.first { $0.id == "c" }?.ord, 2)
+        XCTAssertEqual(store.state.items.first { $0.id == "c" }?.done, true)
+        XCTAssertEqual(store.groups.first { $0.dept == "obst" }?.items.map(\.id), ["a", "b", "c"])
+        store.toggle("c")
+        XCTAssertEqual(store.state.items.first { $0.id == "c" }?.ord, 2)
+        XCTAssertEqual(store.state.items.first { $0.id == "c" }?.done, false)
+        XCTAssertEqual(store.groups.first { $0.dept == "obst" }?.items.map(\.id), ["a", "c", "b"])
+    }
+
+    /// `nextOrd` bleibt das globale Maximum + 1. Offen sortiert der neue Artikel hinter die anderen offenen, vor Erledigte.
+    func testNewOpenItemKeepsNextOrdAndSortsAboveCompleted() {
+        var state = AppState.seed
+        state.items = [
+            Item(id: "a", name: "Apfel", dept: "obst", done: false, added: 1, ord: 1),
+            Item(id: "d", name: "Alt", dept: "obst", done: true, added: 2, ord: 2)
+        ]
+        let store = ShoppingStore(state: state, enableSync: false)
+        store.addItem("Birne")
+        let birne = store.state.items.first { $0.name == "Birne" }
+        XCTAssertEqual(birne?.ord, 3)
+        XCTAssertEqual(birne?.dept, "obst")
+        XCTAssertEqual(birne?.done, false)
+        XCTAssertEqual(store.groups.first { $0.dept == "obst" }?.items.map(\.id), ["a", birne?.id, "d"])
+    }
+
     func testAldiPutsBedienungAfterLayout() {
         let items = [
             Item(id: "1", name: "Gouda", dept: "bedienung", done: false, added: 1, ord: 1),
@@ -391,7 +438,7 @@ final class GroupingTests: XCTestCase {
 
         XCTAssertEqual(
             ListGrouping.visibleGroups(groups, hidingCompleted: false, langfr: .alle).flatMap(\.items).map(\.id),
-            ["long-open", "long-done", "short-open", "short-done"]
+            ["long-open", "short-open", "long-done", "short-done"]
         )
         XCTAssertEqual(
             ListGrouping.visibleGroups(groups, hidingCompleted: true, langfr: .alle).flatMap(\.items).map(\.id),
@@ -413,7 +460,7 @@ final class GroupingTests: XCTestCase {
             ListGrouping.visibleGroups(groups, hidingCompleted: false, langfr: .kurzfristig).flatMap(\.items).map(\.id),
             ["short-open", "short-done"]
         )
-        XCTAssertEqual(groups.flatMap(\.items).map(\.id), ["long-open", "long-done", "short-open", "short-done"])
+        XCTAssertEqual(groups.flatMap(\.items).map(\.id), ["long-open", "short-open", "long-done", "short-done"])
     }
 
     private func loadFixture(_ name: String) throws -> Data {
@@ -2085,6 +2132,98 @@ final class ItemEditingTests: XCTestCase {
         XCTAssertEqual(result?.items.first { $0.id == "b" }?.dept, "obst")
     }
 
+    /// Offener Artikel zwischen Erledigten landet am Ende der offenen, nicht dazwischen.
+    func testMoveRowsOpenItemDoesNotLandBetweenCompleted() {
+        let items = [
+            Item(id: "a", name: "Apfel", dept: "obst", done: false, added: 1, ord: 1),
+            Item(id: "b", name: "Birne", dept: "obst", done: false, added: 2, ord: 2),
+            Item(id: "m", name: "Milch", dept: "obst", done: true, added: 3, ord: 3),
+            Item(id: "k", name: "Käse", dept: "obst", done: true, added: 4, ord: 4)
+        ]
+        let rows = ItemEditing.rows(items: items, store: edeka)
+        XCTAssertEqual(rows.map(\.id), ["edeka|h:obst", "edeka|i:a", "edeka|i:b", "edeka|i:m", "edeka|i:k"])
+        // Apfel (1) zwischen Milch und Käse: nach Entfernen zeigt dest auf Käse (3).
+        let result = ItemEditing.moveRows(
+            allItems: items,
+            store: edeka,
+            from: IndexSet(integer: 1),
+            to: 3,
+            mappings: [:]
+        )
+        XCTAssertEqual(
+            ItemEditing.displayStructure(items: result!.items, store: edeka),
+            [(dept: "obst", ids: ["b", "a", "m", "k"])]
+        )
+        XCTAssertEqual(result?.items.first { $0.id == "a" }?.done, false)
+        XCTAssertEqual(result?.items.first { $0.id == "m" }?.done, true)
+    }
+
+    /// Erledigten nach oben ziehen ändert die Anzeige nicht und lässt `ord` stehen.
+    func testMoveRowsSnapBackPreservesOrd() {
+        let items = [
+            Item(id: "a", name: "Apfel", dept: "obst", done: false, added: 1, ord: 1),
+            Item(id: "b", name: "Birne", dept: "obst", done: false, added: 3, ord: 3),
+            Item(id: "m", name: "Milch", dept: "obst", done: true, added: 2, ord: 2)
+        ]
+        let rows = ItemEditing.rows(items: items, store: edeka)
+        XCTAssertEqual(rows.compactMap { row -> String? in
+            if case .item(_, let item) = row { return item.id }
+            return nil
+        }, ["a", "b", "m"])
+        // Milch (Index 3) vor Apfel: nach Entfernen dest 1.
+        let result = ItemEditing.moveRows(
+            allItems: items,
+            store: edeka,
+            from: IndexSet(integer: 3),
+            to: 1,
+            mappings: [:]
+        )
+        XCTAssertNil(result)
+        XCTAssertEqual(items.first { $0.id == "m" }?.ord, 2)
+    }
+
+    func testMoveWalkRowsWithHiddenCompletedReordersVisibleOpens() {
+        var state = AppState.seed
+        state.items = walkMoveItems
+        let store = ShoppingStore(state: state, enableSync: false)
+        let visible = visibleLabels(store.walkListRows(hidingCompleted: true))
+        XCTAssertEqual(visible, ["h:obst", "a", "b", "h:brot", "br"])
+        // Birne (2) vor Apfel: nach Entfernen dest 1. Milch/Käse sind nicht in der Indexliste.
+        let revision = store.state.listRevision
+        store.moveWalkRows(from: IndexSet(integer: 2), to: 1, hidingCompleted: true)
+        XCTAssertEqual(store.groups.first { $0.dept == "obst" }?.items.map(\.id), ["b", "a", "m", "k"])
+        XCTAssertEqual(store.groups.first { $0.dept == "brot" }?.items.map(\.id), ["br"])
+        XCTAssertEqual(store.state.items.first { $0.id == "m" }?.done, true)
+        XCTAssertEqual(store.state.items.first { $0.id == "k" }?.done, true)
+        XCTAssertEqual(store.state.items.first { $0.id == "b" }?.dept, "obst")
+        XCTAssertGreaterThan(store.state.listRevision, revision)
+    }
+
+    func testMoveWalkRowsWithHiddenCompletedCanChangeDept() {
+        var state = AppState.seed
+        state.items = walkMoveItems
+        let store = ShoppingStore(state: state, enableSync: false)
+        // Birne (2) vor Brot. Nach Entfernen ist Brot Index 3 der sichtbaren Liste.
+        // Dieselbe Zahl auf der vollen Liste (mit Milch/Käse) bliebe in obst.
+        store.moveWalkRows(from: IndexSet(integer: 2), to: 3, hidingCompleted: true)
+        XCTAssertEqual(store.state.items.first { $0.id == "b" }?.dept, "brot")
+        XCTAssertEqual(store.state.mappings[DepartmentGuesser.mappingKey("Birne")], "brot")
+        XCTAssertEqual(store.groups.first { $0.dept == "brot" }?.items.map(\.id), ["b", "br"])
+        XCTAssertEqual(store.groups.first { $0.dept == "obst" }?.items.map(\.id), ["a", "m", "k"])
+        XCTAssertEqual(store.state.items.first { $0.id == "m" }?.done, true)
+    }
+
+    func testMoveWalkRowsHeaderAndSameSpotAreNoOp() {
+        var state = AppState.seed
+        state.items = walkMoveItems
+        let store = ShoppingStore(state: state, enableSync: false)
+        let revision = store.state.listRevision
+        let before = store.state.items
+        store.moveWalkRows(from: IndexSet(integer: 0), to: 3, hidingCompleted: true)
+        XCTAssertEqual(store.state.items, before)
+        XCTAssertEqual(store.state.listRevision, revision)
+    }
+
     func testItemIDsSkipsHeaders() {
         let rows = ItemEditing.rows(items: sampleItems, store: edeka)
         let ids = ItemEditing.itemIDs(in: rows, at: IndexSet([0, 1, 3]))
@@ -2092,6 +2231,24 @@ final class ItemEditingTests: XCTestCase {
     }
 
     private var edeka: Store { Store.seeds.first { $0.id == "edeka" }! }
+
+    private var walkMoveItems: [Item] {
+        [
+            Item(id: "a", name: "Apfel", dept: "obst", done: false, added: 1, ord: 1),
+            Item(id: "b", name: "Birne", dept: "obst", done: false, added: 2, ord: 2),
+            Item(id: "m", name: "Milch", dept: "obst", done: true, added: 3, ord: 3),
+            Item(id: "k", name: "Käse", dept: "obst", done: true, added: 4, ord: 4),
+            Item(id: "br", name: "Brot", dept: "brot", done: false, added: 5, ord: 5)
+        ]
+    }
+
+    private func visibleLabels(_ rows: [WalkListRow]) -> [String] {
+        rows.map { row in
+            if let id = row.line.itemId { return id }
+            if let dept = row.line.headerDept { return "h:\(dept)" }
+            return "?"
+        }
+    }
 
     private var sampleItems: [Item] {
         [
