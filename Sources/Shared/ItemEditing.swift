@@ -94,18 +94,23 @@ enum ItemEditing {
         return allItems.map { byId[$0.id]! }
     }
 
-    /// SwiftUI-`onMove` auf der flachen Bearbeiten-Liste (Überschriften nicht mitziehen).
-    /// Drop in eine andere Abteilung setzt `dept` + Mapping und `ord` an der Drop-Position.
+    /// SwiftUI-`onMove` auf der flachen Liste (Überschriften nicht mitziehen).
+    /// `destination` ist der Index **nach** Entfernen der Quelle.
+    /// `displayedRows` ist die sichtbare Liste (Geh-Modus, Auge blendet Erledigte aus).
+    /// Ohne sie gilt die volle Ladenliste. Drop in eine andere Abteilung setzt `dept` + Mapping.
     /// `vor`/`nach` sind gültige Ziele; die Gruppenreihenfolge kommt weiter vom Laden-Layout.
+    /// Bleibt die Abteilungsstruktur gleich (offener Artikel zwischen Erledigten schnappt
+    /// an die Grenze zurück), ist das ein No-Op — `ord` bleibt, damit Abhaken seine Stelle behält.
     static func moveRows(
         allItems: [Item],
         store: Store,
         from source: IndexSet,
         to destination: Int,
         mappings: [String: String],
-        customs: [CustomDepartment] = []
+        customs: [CustomDepartment] = [],
+        displayedRows: [Row]? = nil
     ) -> (items: [Item], mappings: [String: String])? {
-        let rows = rows(items: allItems, store: store, customs: customs)
+        let rows = displayedRows ?? rows(items: allItems, store: store, customs: customs)
         let moving = source.sorted().compactMap { idx -> Item? in
             guard rows.indices.contains(idx), case .item(_, let item) = rows[idx] else { return nil }
             return item
@@ -124,7 +129,7 @@ enum ItemEditing {
             return nil
         }
 
-        return applyDrop(
+        let updated = applyDrop(
             allItems: allItems,
             moving: moving,
             destDept: slot.dept,
@@ -133,6 +138,12 @@ enum ItemEditing {
             store: store,
             customs: customs
         )
+        let before = displayStructure(items: allItems, store: store, customs: customs)
+        let after = displayStructure(items: updated.items, store: store, customs: customs)
+        if before == after && updated.mappings == mappings {
+            return nil
+        }
+        return updated
     }
 
     /// Drop-Ziel nach Entfernen der Quelle, analog `Array.move` / SwiftUI `onMove`.
@@ -258,5 +269,15 @@ enum ItemEditing {
         }
         result = allItems.map { byId[$0.id]! }
         return (result, mappings)
+    }
+
+    /// Abteilung plus Artikel-IDs in Anzeige-Reihenfolge. Ein flaches ID-Array reicht nicht:
+    /// der letzte Artikel einer Abteilung und der erste der nächsten haben dieselbe Folge.
+    static func displayStructure(
+        items: [Item],
+        store: Store,
+        customs: [CustomDepartment] = []
+    ) -> [(dept: String, ids: [String])] {
+        ListGrouping.groups(items: items, store: store, customs: customs).map { ($0.dept, $0.items.map(\.id)) }
     }
 }

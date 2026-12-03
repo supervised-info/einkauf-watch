@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Geh-Modus: große Checkbox + Name, flache Zeilenfolge (Laden + Position).
-/// Digital Crown scrollt die `List`. Kein Edit-Chrome in v1.
+/// Digital Crown scrollt die `List`. Kein Edit-Chrome, kein Ziehen, keine Sortier-UI.
+/// Reihenfolge kommt aus `ListGrouping.sortItems`: offen vor erledigt.
 struct WatchListView: View {
     @EnvironmentObject private var store: ShoppingStore
     @Environment(\.einkaufTheme) private var theme

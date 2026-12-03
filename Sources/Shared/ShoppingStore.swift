@@ -257,13 +257,30 @@ final class ShoppingStore: ObservableObject {
     }
 
     func moveEditRows(from source: IndexSet, to destination: Int) {
+        applyRowMove(displayedRows: nil, from: source, to: destination)
+    }
+
+    /// Geh-Modus: Indizes beziehen sich auf die sichtbaren Zeilen.
+    /// `hidingCompleted` lässt erledigte Artikel aus der Indexliste, nicht aus der Abteilung.
+    /// Stundenglas ≠ Alle sperrt der Aufrufer (wie `moveEditRows`).
+    func moveWalkRows(from source: IndexSet, to destination: Int, hidingCompleted: Bool) {
+        let visible = ListGrouping.visibleGroups(groups, hidingCompleted: hidingCompleted, langfr: .alle)
+        applyRowMove(
+            displayedRows: ItemEditing.rows(from: visible),
+            from: source,
+            to: destination
+        )
+    }
+
+    private func applyRowMove(displayedRows: [ItemEditing.Row]?, from source: IndexSet, to destination: Int) {
         guard let result = ItemEditing.moveRows(
             allItems: state.items,
             store: state.currentStore,
             from: source,
             to: destination,
             mappings: state.mappings,
-            customs: state.customDepartments
+            customs: state.customDepartments,
+            displayedRows: displayedRows
         ) else { return }
         guard result.items != state.items || result.mappings != state.mappings else { return }
         state.items = result.items

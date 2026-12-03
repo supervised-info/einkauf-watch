@@ -149,28 +149,35 @@ struct ContentView: View {
         .id(store.walkMode ? "einkauf-walk" : "einkauf-edit")
     }
 
+    /// Geh-Modus: Langdruck-Ziehen ohne Edit-Chrome (iOS 17, `.onMove` ohne `editMode` active).
+    /// Indizes sind die sichtbare Liste: das Auge darf Erledigte ausblenden, das Stundenglas nicht.
     private var walkList: some View {
         List {
             ForEach(visibleWalkRows) { row in
                 switch row.line {
                 case .header(_, let dept):
                     walkHeader(dept)
+                        .moveDisabled(true)
                         .deleteDisabled(true)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             EmptyView()
                         }
                 case .item(_, let item):
                     walkRow(item)
+                        .moveDisabled(langfrFilter != .alle)
                         .deleteDisabled(true)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             EmptyView()
                         }
                 }
             }
+            .onMove { source, destination in
+                guard langfrFilter == .alle else { return }
+                store.moveWalkRows(from: source, to: destination, hidingCompleted: hideCompleted)
+            }
         }
         .listStyle(.insetGrouped)
         .einkaufListChrome()
-        .environment(\.editMode, .constant(.inactive))
         .id("walk|\(store.state.currentStoreId)|\(store.state.currentStore.layout.joined())")
     }
 

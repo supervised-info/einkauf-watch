@@ -727,7 +727,10 @@ enum ListGrouping {
         }
     }
 
+    /// Offen vor erledigt, danach `sortOrd`, `added`, Name (de).
+    /// `done` ändert `ord` nicht — Zurücksetzen auf offen stellt die ord-Stelle wieder her.
     static func sortItems(_ a: Item, _ b: Item) -> Bool {
+        if a.done != b.done { return !a.done }
         if a.sortOrd != b.sortOrd { return a.sortOrd < b.sortOrd }
         if a.added != b.added { return a.added < b.added }
         return a.name.compare(b.name, locale: Locale(identifier: "de")) == .orderedAscending
