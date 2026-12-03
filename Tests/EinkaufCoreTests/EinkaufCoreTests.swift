@@ -2152,7 +2152,7 @@ final class ItemEditingTests: XCTestCase {
         )
         XCTAssertEqual(
             ItemEditing.displayStructure(items: result!.items, store: edeka),
-            [(dept: "obst", ids: ["b", "a", "m", "k"])]
+            [ItemEditing.DeptIDs(dept: "obst", ids: ["b", "a", "m", "k"])]
         )
         XCTAssertEqual(result?.items.first { $0.id == "a" }?.done, false)
         XCTAssertEqual(result?.items.first { $0.id == "m" }?.done, true)
