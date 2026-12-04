@@ -519,6 +519,8 @@ def test_sources() -> None:
         fail("ItemEditing missing cross-dept moveRows")
     if "displayedRows" not in editing:
         fail("ItemEditing.moveRows must accept the visible row list (displayedRows)")
+    if "func postRemovalDestination" not in editing:
+        fail("ItemEditing must convert SwiftUI onMove destinations (index before removal)")
     if "func moveWalkRows" not in store:
         fail("ShoppingStore missing moveWalkRows for Geh-Modus drag")
     if "langfr: LangfrFilter" not in store.split("func moveWalkRows")[1].split("func applyRowMove")[0]:
@@ -591,8 +593,8 @@ def test_sources() -> None:
     if '.alert("Einkaufsliste speichern"' not in content:
         fail("save-list alert title must be Einkaufsliste speichern")
     desc = (ROOT / "Description.md").read_text()
-    if "Build 92" not in desc or "CURRENT_PROJECT_VERSION" not in desc:
-        fail("Description.md must name Build 92 / CURRENT_PROJECT_VERSION")
+    if "Build 93" not in desc or "CURRENT_PROJECT_VERSION" not in desc:
+        fail("Description.md must name Build 93 / CURRENT_PROJECT_VERSION")
     if "OrdIndex" not in desc or "Bruchindex" not in desc:
         fail("Description.md must document the shared fractional order index (OrdIndex)")
     if "moveWalkRows" not in desc or "offen vor erledigt" not in desc:
@@ -1187,6 +1189,11 @@ def test_sources() -> None:
         "testMoveWalkRowsWithEyeAndLangfrFilter",
         "testMoveEditRowsWithLangfrFilter",
         "testBackupRoundTripKeepsFractionalOrd",
+        "testPostRemovalDestinationMatchesArrayMove",
+        "testMoveDownToLastPlaceOfDeptDoesNotEnterNextDept",
+        "testMoveDownToLastPlaceInFilteredViewDoesNotEnterNextDept",
+        "testMoveWalkRowsDownToLastVisibleDoesNotEnterNextDept",
+        "testMoveEditRowsDownToLastPlaceDoesNotEnterNextDept",
     ):
         if name not in tests:
             fail(f"tests must cover the shared order index in every hourglass view: {name}")
@@ -1218,8 +1225,10 @@ def test_sources() -> None:
         fail("ListGrouping.groups must walk StoreLayout.sanitized")
     if "shown = aisles.contains" in models or 'shown = aisles.contains(home) ? home : "sonstiges"' in models:
         fail("groups must not remap leftover depts into sonstiges")
-    if "CURRENT_PROJECT_VERSION = 92" not in pbx:
-        fail("CURRENT_PROJECT_VERSION must be 92")
+    if "CURRENT_PROJECT_VERSION = 93" not in pbx:
+        fail("CURRENT_PROJECT_VERSION must be 93")
+    if "CURRENT_PROJECT_VERSION = 92" in pbx:
+        fail("stale CURRENT_PROJECT_VERSION 92 still in pbxproj")
     if "CURRENT_PROJECT_VERSION = 91" in pbx:
         fail("stale CURRENT_PROJECT_VERSION 91 still in pbxproj")
     if "CURRENT_PROJECT_VERSION = 90" in pbx:
@@ -1381,8 +1390,10 @@ def test_sources() -> None:
     if "CURRENT_PROJECT_VERSION = 8;" in pbx:
         fail("stale CURRENT_PROJECT_VERSION 8 still in pbxproj")
     yml = (ROOT / "project.yml").read_text()
-    if "CURRENT_PROJECT_VERSION: 92" not in yml:
-        fail("project.yml CURRENT_PROJECT_VERSION must be 92")
+    if "CURRENT_PROJECT_VERSION: 93" not in yml:
+        fail("project.yml CURRENT_PROJECT_VERSION must be 93")
+    if "CURRENT_PROJECT_VERSION: 92" in yml:
+        fail("stale CURRENT_PROJECT_VERSION 92 still in project.yml")
     if "CURRENT_PROJECT_VERSION: 91" in yml:
         fail("stale CURRENT_PROJECT_VERSION 91 still in project.yml")
     if "CURRENT_PROJECT_VERSION: 90" in yml:
@@ -1795,8 +1806,8 @@ def test_watch_complication() -> None:
         fail("tests must cover Gauge progress 0…1 including empty = 0")
     if "DEVELOPMENT_TEAM = WV26CSTDDR" not in pbx:
         fail("DEVELOPMENT_TEAM must stay WV26CSTDDR")
-    if pbx.count("CURRENT_PROJECT_VERSION = 92") < 8:
-        fail("all app/extension targets need CURRENT_PROJECT_VERSION 92")
+    if pbx.count("CURRENT_PROJECT_VERSION = 93") < 8:
+        fail("all app/extension targets need CURRENT_PROJECT_VERSION 93")
     circular = extract_some_view(widget, "circular")
     rectangular = extract_some_view(widget, "rectangular")
     inline = extract_some_view(widget, "inline")

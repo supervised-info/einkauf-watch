@@ -2043,17 +2043,54 @@ final class ItemEditingTests: XCTestCase {
         XCTAssertNil(slot?.beforeId)
     }
 
+    func testPostRemovalDestinationMatchesArrayMove() {
+        XCTAssertEqual(ItemEditing.postRemovalDestination(from: IndexSet(integer: 4), to: 6), 5)
+        XCTAssertEqual(ItemEditing.postRemovalDestination(from: IndexSet(integer: 3), to: 2), 2)
+        XCTAssertEqual(ItemEditing.postRemovalDestination(from: IndexSet(integer: 3), to: 3), 3)
+        // Ans Ende der Original-Liste: dest = count, nach Entfernen count - 1.
+        XCTAssertEqual(ItemEditing.postRemovalDestination(from: IndexSet(integer: 1), to: 9), 8)
+    }
+
+    /// Toms Bug: Artikel aus einer früheren Abteilung ans Ende der nächsten ziehen.
+    /// SwiftUI liefert dest = Index der **folgenden** Überschrift (vor Entfernen). Ohne
+    /// Umrechnung zeigt derselbe Wert nach dem Entfernen auf den ersten Artikel der
+    /// übernächsten Abteilung — der Artikel wechselt eine Rubrik zu weit.
+    func testMoveDownToLastPlaceOfDeptDoesNotEnterNextDept() {
+        let items = sampleItems
+        let rows = ItemEditing.rows(items: items, store: edeka)
+        XCTAssertEqual(rows.map(\.id), [
+            "edeka|h:vor", "edeka|i:v",
+            "edeka|h:obst", "edeka|i:a", "edeka|i:b",
+            "edeka|h:brot", "edeka|i:br",
+            "edeka|h:nach", "edeka|i:n"
+        ])
+        // Äpfel (idx 3) ans Ende von brot: Drop vor nach-Header (idx 7).
+        XCTAssertEqual(rows[3].id, "edeka|i:a")
+        XCTAssertEqual(rows[7].id, "edeka|h:nach")
+        let result = ItemEditing.moveRows(
+            allItems: items,
+            store: edeka,
+            from: IndexSet(integer: 3),
+            to: 7,
+            mappings: [:]
+        )
+        XCTAssertEqual(result?.items.first { $0.id == "a" }?.dept, "brot")
+        XCTAssertEqual(result?.items.filter { $0.dept == "brot" }.sorted(by: ListGrouping.sortItems).map(\.id), ["br", "a"])
+        XCTAssertEqual(result?.items.first { $0.id == "n" }?.dept, "nach")
+        XCTAssertEqual(result?.mappings[DepartmentGuesser.mappingKey("Äpfel")], "brot")
+    }
+
     func testMoveRowsAcrossDeptUpdatesDeptMappingAndOrder() {
         let items = sampleItems
         let rows = ItemEditing.rows(items: items, store: edeka)
-        // Birne (idx 4) vor Brot (idx 6) → nach Entfernen destination 5
+        // Birne (idx 4) vor Brot (idx 6) — SwiftUI-`onMove` / Array.move: dest = 6 (vor Entfernen).
         XCTAssertEqual(rows[4].id, "edeka|i:b")
         XCTAssertEqual(rows[6].id, "edeka|i:br")
         let result = ItemEditing.moveRows(
             allItems: items,
             store: edeka,
             from: IndexSet(integer: 4),
-            to: 5,
+            to: 6,
             mappings: [:]
         )
         XCTAssertEqual(result?.items.first { $0.id == "b" }?.dept, "brot")
@@ -2065,7 +2102,7 @@ final class ItemEditingTests: XCTestCase {
 
     func testMoveRowsIntoVorAndNach() {
         let items = sampleItems
-        // Äpfel (idx 3) ans Ende von vor: vor obst-Header (idx 2) nach Entfernen von 3 → dest 2
+        // Äpfel (idx 3) ans Ende von vor: vor obst-Header (idx 2); Quelle liegt danach, dest bleibt 2.
         let toVor = ItemEditing.moveRows(
             allItems: items,
             store: edeka,
@@ -2080,12 +2117,11 @@ final class ItemEditingTests: XCTestCase {
         // Tasche (idx 1) ans Ende von nach
         let rows = ItemEditing.rows(items: items, store: edeka)
         XCTAssertEqual(rows[1].id, "edeka|i:v")
-        let afterRemoveCount = rows.count - 1
         let toNach = ItemEditing.moveRows(
             allItems: items,
             store: edeka,
             from: IndexSet(integer: 1),
-            to: afterRemoveCount,
+            to: rows.count,
             mappings: [:]
         )
         XCTAssertEqual(toNach?.items.first { $0.id == "v" }?.dept, "nach")
@@ -2095,12 +2131,12 @@ final class ItemEditingTests: XCTestCase {
 
     func testMoveRowsSamePositionIsNoOp() {
         let items = sampleItems
-        // Äpfel (idx 3) bleibt vor Birne: nach Entfernen dest zeigt auf Birne (idx 3)
+        // Äpfel (idx 3) bleibt vor Birne (idx 4) — SwiftUI-dest vor Entfernen.
         let result = ItemEditing.moveRows(
             allItems: items,
             store: edeka,
             from: IndexSet(integer: 3),
-            to: 3,
+            to: 4,
             mappings: ["äpfel": "obst"]
         )
         XCTAssertNil(result)
@@ -2119,7 +2155,7 @@ final class ItemEditingTests: XCTestCase {
 
     func testMoveRowsWithinDeptViaFlattenedList() {
         let items = sampleItems
-        // Birne (4) vor Äpfel: nach Entfernen dest = 3 (Äpfel)
+        // Birne (4) vor Äpfel (idx 3); nach oben, dest bleibt 3.
         let result = ItemEditing.moveRows(
             allItems: items,
             store: edeka,
@@ -2142,12 +2178,12 @@ final class ItemEditingTests: XCTestCase {
         ]
         let rows = ItemEditing.rows(items: items, store: edeka)
         XCTAssertEqual(rows.map(\.id), ["edeka|h:obst", "edeka|i:a", "edeka|i:b", "edeka|i:m", "edeka|i:k"])
-        // Apfel (1) zwischen Milch und Käse: nach Entfernen zeigt dest auf Käse (3).
+        // Apfel (1) zwischen Milch und Käse: SwiftUI-dest = Käse (idx 4).
         let result = ItemEditing.moveRows(
             allItems: items,
             store: edeka,
             from: IndexSet(integer: 1),
-            to: 3,
+            to: 4,
             mappings: [:]
         )
         XCTAssertEqual(
@@ -2170,7 +2206,7 @@ final class ItemEditingTests: XCTestCase {
             if case .item(_, let item) = row { return item.id }
             return nil
         }, ["a", "b", "m"])
-        // Milch (Index 3) vor Apfel: nach Entfernen dest 1.
+        // Milch (Index 3) vor Apfel (idx 1); nach oben, dest bleibt 1.
         let result = ItemEditing.moveRows(
             allItems: items,
             store: edeka,
@@ -2188,7 +2224,7 @@ final class ItemEditingTests: XCTestCase {
         let store = ShoppingStore(state: state, enableSync: false)
         let visible = visibleLabels(store.walkListRows(hidingCompleted: true))
         XCTAssertEqual(visible, ["h:obst", "a", "b", "h:brot", "br"])
-        // Birne (2) vor Apfel: nach Entfernen dest 1. Milch/Käse sind nicht in der Indexliste.
+        // Birne (2) vor Apfel (idx 1); nach oben, dest bleibt 1. Milch/Käse sind nicht in der Indexliste.
         let revision = store.state.listRevision
         store.moveWalkRows(from: IndexSet(integer: 2), to: 1, hidingCompleted: true)
         XCTAssertEqual(store.groups.first { $0.dept == "obst" }?.items.map(\.id), ["b", "a", "m", "k"])
@@ -2203,9 +2239,9 @@ final class ItemEditingTests: XCTestCase {
         var state = AppState.seed
         state.items = walkMoveItems
         let store = ShoppingStore(state: state, enableSync: false)
-        // Birne (2) vor Brot. Nach Entfernen ist Brot Index 3 der sichtbaren Liste.
+        // Birne (2) vor Brot (sichtbar idx 4). SwiftUI-dest = 4, nicht 3 (nach Entfernen).
         // Dieselbe Zahl auf der vollen Liste (mit Milch/Käse) bliebe in obst.
-        store.moveWalkRows(from: IndexSet(integer: 2), to: 3, hidingCompleted: true)
+        store.moveWalkRows(from: IndexSet(integer: 2), to: 4, hidingCompleted: true)
         XCTAssertEqual(store.state.items.first { $0.id == "b" }?.dept, "brot")
         XCTAssertEqual(store.state.mappings[DepartmentGuesser.mappingKey("Birne")], "brot")
         XCTAssertEqual(store.groups.first { $0.dept == "brot" }?.items.map(\.id), ["b", "br"])
@@ -2245,6 +2281,62 @@ final class ItemEditingTests: XCTestCase {
         ListGrouping.groups(items: items, store: edeka).first { $0.dept == dept }?.items.map(\.id) ?? []
     }
 
+    /// Dieselbe Endposition in der gefilterten Kurzfristig-Ansicht (Geh- und Edit-Pfad).
+    func testMoveDownToLastPlaceInFilteredViewDoesNotEnterNextDept() {
+        let items = [
+            item("a", "obst", ord: 1),
+            item("x", "obst", ord: 2, lang: true),
+            item("p", "brot", ord: 3),
+            item("q", "brot", ord: 4, lang: true),
+            item("r", "nach", ord: 5)
+        ]
+        let rows = visibleRows(items, langfr: .kurzfristig)
+        XCTAssertEqual(rows.map(\.id), [
+            "edeka|h:obst", "edeka|i:a",
+            "edeka|h:brot", "edeka|i:p",
+            "edeka|h:nach", "edeka|i:r"
+        ])
+        // A (1) ans Ende von brot: vor nach-Header (idx 4).
+        let result = ItemEditing.moveRows(
+            allItems: items, store: edeka, from: IndexSet(integer: 1), to: 4, mappings: [:], displayedRows: rows
+        )
+        XCTAssertEqual(result?.items.first { $0.id == "a" }?.dept, "brot")
+        XCTAssertEqual(order(result!.items, dept: "brot"), ["p", "a", "q"])
+        XCTAssertEqual(order(result!.items, dept: "nach"), ["r"])
+        XCTAssertEqual(order(result!.items, dept: "obst"), ["x"])
+    }
+
+    /// Geh-Modus inkl. ausgeblendeter Erledigter: letzte Stelle von obst, nicht erste von brot.
+    func testMoveWalkRowsDownToLastVisibleDoesNotEnterNextDept() {
+        var state = AppState.seed
+        state.items = walkMoveItems
+        let store = ShoppingStore(state: state, enableSync: false)
+        // Sichtbar: h:obst, a, b, h:brot, br. Apfel (1) ans Ende von obst = vor brot-Header (idx 3).
+        store.moveWalkRows(from: IndexSet(integer: 1), to: 3, hidingCompleted: true)
+        XCTAssertEqual(store.state.items.first { $0.id == "a" }?.dept, "obst")
+        XCTAssertEqual(store.groups.first { $0.dept == "obst" }?.items.map(\.id), ["b", "a", "m", "k"])
+        XCTAssertEqual(store.groups.first { $0.dept == "brot" }?.items.map(\.id), ["br"])
+    }
+
+    /// Edit: letzter offener Artikel vor den Erledigten derselben Abteilung bleibt in der Abteilung,
+    /// auch wenn der SwiftUI-Dest der Header der nächsten Rubrik ist (hier: Apfel ans Ende von obst).
+    func testMoveEditRowsDownToLastPlaceDoesNotEnterNextDept() {
+        var state = AppState.seed
+        state.items = walkMoveItems
+        let store = ShoppingStore(state: state, enableSync: false)
+        let rows = store.editRows(langfr: .alle)
+        // [h:obst, a, b, m, k, h:brot, br] — Käse (4) ist letzter obst, brot-Header idx 5.
+        // Apfel (1) ans Ende von obst: dest = 5.
+        XCTAssertEqual(rows.map(\.id), [
+            "edeka|h:obst", "edeka|i:a", "edeka|i:b", "edeka|i:m", "edeka|i:k",
+            "edeka|h:brot", "edeka|i:br"
+        ])
+        store.moveEditRows(from: IndexSet(integer: 1), to: 5, langfr: .alle)
+        XCTAssertEqual(store.state.items.first { $0.id == "a" }?.dept, "obst")
+        XCTAssertEqual(store.groups.first { $0.dept == "obst" }?.items.map(\.id), ["b", "a", "m", "k"])
+        XCTAssertEqual(store.groups.first { $0.dept == "brot" }?.items.map(\.id), ["br"])
+    }
+
     func testOrdIndexBetween() {
         XCTAssertEqual(OrdIndex.between(nil, nil), 1)
         XCTAssertEqual(OrdIndex.between(3, nil), 4)
@@ -2268,7 +2360,7 @@ final class ItemEditingTests: XCTestCase {
         let items = [item("a", ord: 1), item("x", ord: 2, lang: true), item("b", ord: 3), item("c", ord: 4)]
         let rows = visibleRows(items, langfr: .kurzfristig)
         XCTAssertEqual(rows.map(\.id), ["edeka|h:obst", "edeka|i:a", "edeka|i:b", "edeka|i:c"])
-        // C (3) hinter A: nach Entfernen zeigt dest 2 auf B.
+        // C (3) hinter A, vor B (idx 2); nach oben, dest bleibt 2.
         let result = ItemEditing.moveRows(
             allItems: items, store: edeka, from: IndexSet(integer: 3), to: 2, mappings: [:], displayedRows: rows
         )
@@ -2297,9 +2389,9 @@ final class ItemEditingTests: XCTestCase {
     func testMoveToEndInFilteredViewStaysBeforeTrailingHiddenItem() {
         let items = [item("a", ord: 1), item("x", ord: 2, lang: true), item("b", ord: 3), item("c", ord: 4), item("y", ord: 5, lang: true)]
         let rows = visibleRows(items, langfr: .kurzfristig)
-        // A (1) ans Ende: dest = Anzahl nach Entfernen (h, B, C) = 3.
+        // A (1) ans Ende: SwiftUI-dest = rows.count (4), nicht 3 nach Entfernen.
         let result = ItemEditing.moveRows(
-            allItems: items, store: edeka, from: IndexSet(integer: 1), to: 3, mappings: [:], displayedRows: rows
+            allItems: items, store: edeka, from: IndexSet(integer: 1), to: rows.count, mappings: [:], displayedRows: rows
         )
         XCTAssertEqual(order(result!.items), ["x", "b", "c", "a", "y"])
         XCTAssertEqual(result?.items.first { $0.id == "a" }?.ord, 4.5)
@@ -2341,9 +2433,9 @@ final class ItemEditingTests: XCTestCase {
     func testDropOnSameVisibleSpotIsNoOpDespiteHiddenBetween() {
         let items = [item("a", ord: 1), item("x", ord: 2, lang: true), item("b", ord: 3)]
         let rows = visibleRows(items, langfr: .kurzfristig)
-        // B (2) hinter A: nach Entfernen = [h, A], dest 2 = Ende.
+        // B (2) hinter A: SwiftUI-dest = rows.count (3) = Ende der sichtbaren Liste.
         XCTAssertNil(ItemEditing.moveRows(
-            allItems: items, store: edeka, from: IndexSet(integer: 2), to: 2, mappings: [:], displayedRows: rows
+            allItems: items, store: edeka, from: IndexSet(integer: 2), to: rows.count, mappings: [:], displayedRows: rows
         ))
     }
 
@@ -2355,9 +2447,9 @@ final class ItemEditingTests: XCTestCase {
         ]
         let rows = visibleRows(items, langfr: .kurzfristig)
         XCTAssertEqual(rows.map(\.id), ["edeka|h:obst", "edeka|i:a", "edeka|h:brot", "edeka|i:p", "edeka|i:r"])
-        // A zwischen P und R: nach Entfernen [h:obst, h:brot, P, R], dest 3 = R.
+        // A zwischen P und R (idx 4): SwiftUI-dest = 4.
         let result = ItemEditing.moveRows(
-            allItems: items, store: edeka, from: IndexSet(integer: 1), to: 3, mappings: [:], displayedRows: rows
+            allItems: items, store: edeka, from: IndexSet(integer: 1), to: 4, mappings: [:], displayedRows: rows
         )
         XCTAssertEqual(result?.items.first { $0.id == "a" }?.dept, "brot")
         XCTAssertEqual(result?.mappings[DepartmentGuesser.mappingKey("A")], "brot")
@@ -2374,7 +2466,7 @@ final class ItemEditingTests: XCTestCase {
         ]
         let rows = visibleRows(items, langfr: .kurzfristig)
         XCTAssertEqual(rows.map(\.id), ["edeka|h:obst", "edeka|i:a", "edeka|i:b", "edeka|i:c", "edeka|i:d"])
-        // D zwischen A und B: nach Entfernen [h, A, B, C], dest 2 = B.
+        // D (4) zwischen A und B (idx 2); nach oben, dest bleibt 2.
         let result = ItemEditing.moveRows(
             allItems: items, store: edeka, from: IndexSet(integer: 4), to: 2, mappings: [:], displayedRows: rows
         )
@@ -2389,11 +2481,11 @@ final class ItemEditingTests: XCTestCase {
             item("a", ord: 1), item("l", ord: 2, lang: true), item("b", ord: 3),
             item("m", ord: 4, done: true), item("n", ord: 5, lang: true, done: true)
         ]
-        // Kurzfristig, Erledigte sichtbar: [h, A, B, M]. A hinter M ziehen: nach Entfernen [h, B, M], dest 3.
+        // Kurzfristig, Erledigte sichtbar: [h, A, B, M]. A hinter M ziehen: SwiftUI-dest = rows.count (4).
         let rows = visibleRows(items, langfr: .kurzfristig)
         XCTAssertEqual(rows.map(\.id), ["edeka|h:obst", "edeka|i:a", "edeka|i:b", "edeka|i:m"])
         let result = ItemEditing.moveRows(
-            allItems: items, store: edeka, from: IndexSet(integer: 1), to: 3, mappings: [:], displayedRows: rows
+            allItems: items, store: edeka, from: IndexSet(integer: 1), to: rows.count, mappings: [:], displayedRows: rows
         )
         XCTAssertEqual(order(result!.items), ["l", "b", "a", "m", "n"])
         XCTAssertEqual(result?.items.first { $0.id == "m" }?.ord, 4)
@@ -2427,7 +2519,7 @@ final class ItemEditingTests: XCTestCase {
             visibleLabels(store.walkListRows(hidingCompleted: true, langfr: .kurzfristig)),
             ["h:obst", "a", "b"]
         )
-        // B (2) vor A: nach Entfernen [h, A], dest 1.
+        // B (2) vor A (idx 1); nach oben, dest bleibt 1.
         store.moveWalkRows(from: IndexSet(integer: 2), to: 1, hidingCompleted: true, langfr: .kurzfristig)
         XCTAssertEqual(store.groups.first { $0.dept == "obst" }?.items.map(\.id), ["b", "a", "l", "m", "n"])
         XCTAssertEqual(store.state.items.first { $0.id == "l" }?.ord, 2)

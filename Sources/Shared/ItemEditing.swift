@@ -95,7 +95,10 @@ enum ItemEditing {
     }
 
     /// SwiftUI-`onMove` auf der flachen Liste (Überschriften nicht mitziehen).
-    /// `destination` ist der Index **nach** Entfernen der Quelle.
+    /// `destination` ist der Index in der sichtbaren Liste **vor** dem Entfernen der Quelle,
+    /// genau wie `Array.move(fromOffsets:toOffset:)` und SwiftUI-`.onMove` (Einfügen vor der
+    /// Zeile, die dort gerade steht; ans Ende = `rows.count`). Ein Ziel nach einer früheren
+    /// Quelle wird intern auf den Index in der Restliste umgerechnet.
     /// `displayedRows` ist die sichtbare Liste (Geh-Modus, Auge blendet Erledigte aus).
     /// Ohne sie gilt die volle Ladenliste. Drop in eine andere Abteilung setzt `dept` + Mapping.
     /// `vor`/`nach` sind gültige Ziele; die Gruppenreihenfolge kommt weiter vom Laden-Layout.
@@ -124,7 +127,7 @@ enum ItemEditing {
             if source.contains(idx), case .item = row { return nil }
             return row
         }
-        let dest = max(0, min(destination, remaining.count))
+        let dest = max(0, min(postRemovalDestination(from: source, to: destination), remaining.count))
         guard let slot = dropSlot(remaining: remaining, destination: dest, customs: customs) else { return nil }
         guard DepartmentCatalog.isKnown(slot.dept, customs: customs) else { return nil }
 
@@ -157,7 +160,14 @@ enum ItemEditing {
         return updated
     }
 
-    /// Drop-Ziel nach Entfernen der Quelle, analog `Array.move` / SwiftUI `onMove`.
+    /// SwiftUI-`.onMove` / `Array.move`: `destination` zählt in der Liste **mit** der Quelle.
+    /// Zum Nachschlagen in der Restliste die Quellen davor abziehen (Ziehen nach unten sonst
+    /// um 1 zu weit — typisch: letzte Stelle von Abteilung A wird zur ersten der nächsten).
+    static func postRemovalDestination(from source: IndexSet, to destination: Int) -> Int {
+        destination - source.filter { $0 < destination }.count
+    }
+
+    /// Drop-Ziel in der Restliste (Index bereits nach Entfernen der Quelle).
     /// Einfügen vor einer Überschrift = ans Ende der vorherigen Abteilung;
     /// Einfügen vor einem Artikel = diese Abteilung, vor diesem Artikel.
     /// `afterId` ist der **sichtbare** Vorgänger direkt über der Drop-Stelle (gleiche Abteilung),
