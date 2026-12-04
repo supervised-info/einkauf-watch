@@ -256,15 +256,23 @@ final class ShoppingStore: ObservableObject {
         persistAndSync()
     }
 
-    func moveEditRows(from source: IndexSet, to destination: Int) {
-        applyRowMove(displayedRows: nil, from: source, to: destination)
+    /// Edit: Indizes beziehen sich auf die sichtbaren Zeilen des Stundenglas-Filters (`langfr`).
+    /// Ausgeblendete Artikel behalten ihren `ord`-Wert und damit ihre Stelle in der gemeinsamen Reihenfolge.
+    func moveEditRows(from source: IndexSet, to destination: Int, langfr: LangfrFilter = .alle) {
+        let displayed: [ItemEditing.Row]? = langfr == .alle ? nil : editRows(langfr: langfr)
+        applyRowMove(displayedRows: displayed, from: source, to: destination)
     }
 
     /// Geh-Modus: Indizes beziehen sich auf die sichtbaren Zeilen.
-    /// `hidingCompleted` lässt erledigte Artikel aus der Indexliste, nicht aus der Abteilung.
-    /// Stundenglas ≠ Alle sperrt der Aufrufer (wie `moveEditRows`).
-    func moveWalkRows(from source: IndexSet, to destination: Int, hidingCompleted: Bool) {
-        let visible = ListGrouping.visibleGroups(groups, hidingCompleted: hidingCompleted, langfr: .alle)
+    /// `hidingCompleted` (Auge) und `langfr` (Stundenglas) lassen Artikel aus der Indexliste,
+    /// nicht aus der Abteilung; sie behalten ihren `ord`-Wert.
+    func moveWalkRows(
+        from source: IndexSet,
+        to destination: Int,
+        hidingCompleted: Bool,
+        langfr: LangfrFilter = .alle
+    ) {
+        let visible = ListGrouping.visibleGroups(groups, hidingCompleted: hidingCompleted, langfr: langfr)
         applyRowMove(
             displayedRows: ItemEditing.rows(from: visible),
             from: source,
