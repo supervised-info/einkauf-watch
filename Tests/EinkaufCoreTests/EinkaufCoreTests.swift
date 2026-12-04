@@ -2230,6 +2230,244 @@ final class ItemEditingTests: XCTestCase {
         XCTAssertEqual(ids, ["v", "a"])
     }
 
+    // MARK: - Umsortieren in jeder Stundenglas-Ansicht (Build 92, gemeinsame Reihenfolge)
+
+    private func item(_ id: String, _ dept: String = "obst", ord: Double, lang: Bool = false, done: Bool = false) -> Item {
+        Item(id: id, name: id.uppercased(), dept: dept, done: done, added: ord, ord: ord, langfr: lang)
+    }
+
+    private func visibleRows(_ items: [Item], langfr: LangfrFilter, hidingCompleted: Bool = false) -> [ItemEditing.Row] {
+        let groups = ListGrouping.groups(items: items, store: edeka)
+        return ItemEditing.rows(from: ListGrouping.visibleGroups(groups, hidingCompleted: hidingCompleted, langfr: langfr))
+    }
+
+    private func order(_ items: [Item], dept: String = "obst") -> [String] {
+        ListGrouping.groups(items: items, store: edeka).first { $0.dept == dept }?.items.map(\.id) ?? []
+    }
+
+    func testOrdIndexBetween() {
+        XCTAssertEqual(OrdIndex.between(nil, nil), 1)
+        XCTAssertEqual(OrdIndex.between(3, nil), 4)
+        XCTAssertEqual(OrdIndex.between(nil, 3), 2)
+        XCTAssertEqual(OrdIndex.between(1, 2), 1.5)
+        XCTAssertEqual(OrdIndex.between(1.5, 2), 1.75)
+        XCTAssertNil(OrdIndex.between(1, 1))
+        XCTAssertNil(OrdIndex.between(2, 1))
+        XCTAssertNil(OrdIndex.between(1, 1 + 1e-9))
+    }
+
+    func testOrdIndexRenumberedKeepsOrder() {
+        let items = [item("a", ord: 0.25), item("b", ord: 7), item("c", ord: 7.5)]
+        XCTAssertEqual(OrdIndex.renumbered(items).map(\.ord), [1, 2, 3])
+        XCTAssertEqual(OrdIndex.renumbered(items).map(\.id), ["a", "b", "c"])
+    }
+
+    /// Kurzfristig-Ansicht: Artikel landet direkt hinter dem sichtbaren Vorgänger, vor dem
+    /// ausgeblendeten langfristigen X. Alle anderen behalten ihren `ord`.
+    func testMoveInKurzfristigViewLandsDirectlyBehindVisiblePredecessor() {
+        let items = [item("a", ord: 1), item("x", ord: 2, lang: true), item("b", ord: 3), item("c", ord: 4)]
+        let rows = visibleRows(items, langfr: .kurzfristig)
+        XCTAssertEqual(rows.map(\.id), ["edeka|h:obst", "edeka|i:a", "edeka|i:b", "edeka|i:c"])
+        // C (3) hinter A: nach Entfernen zeigt dest 2 auf B.
+        let result = ItemEditing.moveRows(
+            allItems: items, store: edeka, from: IndexSet(integer: 3), to: 2, mappings: [:], displayedRows: rows
+        )
+        XCTAssertEqual(order(result!.items), ["a", "c", "x", "b"])
+        XCTAssertEqual(result?.items.first { $0.id == "c" }?.ord, 1.5)
+        for id in ["a", "x", "b"] {
+            XCTAssertEqual(result?.items.first { $0.id == id }?.ord, items.first { $0.id == id }?.ord)
+        }
+        // In „Alle“ steht das Ergebnis der Teilansicht.
+        XCTAssertEqual(order(result!.items).filter { $0 != "x" }, ["a", "c", "b"])
+    }
+
+    /// Ganz nach oben: direkt vor den sichtbaren Nachfolger, hinter ausgeblendete Artikel darüber.
+    func testMoveToTopInFilteredViewLandsBeforeVisibleSuccessor() {
+        let items = [item("z", ord: 0.5, lang: true), item("a", ord: 1), item("b", ord: 3), item("c", ord: 4)]
+        let rows = visibleRows(items, langfr: .kurzfristig)
+        let result = ItemEditing.moveRows(
+            allItems: items, store: edeka, from: IndexSet(integer: 3), to: 1, mappings: [:], displayedRows: rows
+        )
+        XCTAssertEqual(order(result!.items), ["z", "c", "a", "b"])
+        XCTAssertEqual(result?.items.first { $0.id == "c" }?.ord, 0.75)
+        XCTAssertEqual(result?.items.first { $0.id == "z" }?.ord, 0.5)
+    }
+
+    /// Ans Ende: direkt hinter den letzten sichtbaren, vor dem ausgeblendeten Schluss-Artikel.
+    func testMoveToEndInFilteredViewStaysBeforeTrailingHiddenItem() {
+        let items = [item("a", ord: 1), item("x", ord: 2, lang: true), item("b", ord: 3), item("c", ord: 4), item("y", ord: 5, lang: true)]
+        let rows = visibleRows(items, langfr: .kurzfristig)
+        // A (1) ans Ende: dest = Anzahl nach Entfernen (h, B, C) = 3.
+        let result = ItemEditing.moveRows(
+            allItems: items, store: edeka, from: IndexSet(integer: 1), to: 3, mappings: [:], displayedRows: rows
+        )
+        XCTAssertEqual(order(result!.items), ["x", "b", "c", "a", "y"])
+        XCTAssertEqual(result?.items.first { $0.id == "a" }?.ord, 4.5)
+    }
+
+    /// Langfristig-Ansicht: ausgeblendete kurzfristige Artikel bleiben, wo sie sind.
+    func testMoveInLangfristigViewKeepsHiddenKurzfristigInPlace() {
+        let items = [
+            item("a", ord: 1), item("l1", ord: 2, lang: true), item("b", ord: 3),
+            item("l2", ord: 4, lang: true), item("l3", ord: 5, lang: true)
+        ]
+        let rows = visibleRows(items, langfr: .langfristig)
+        XCTAssertEqual(rows.map(\.id), ["edeka|h:obst", "edeka|i:l1", "edeka|i:l2", "edeka|i:l3"])
+        // L3 ganz nach oben (vor L1).
+        let result = ItemEditing.moveRows(
+            allItems: items, store: edeka, from: IndexSet(integer: 3), to: 1, mappings: [:], displayedRows: rows
+        )
+        XCTAssertEqual(order(result!.items), ["a", "l3", "l1", "b", "l2"])
+        XCTAssertEqual(result?.items.first { $0.id == "a" }?.ord, 1)
+        XCTAssertEqual(result?.items.first { $0.id == "b" }?.ord, 3)
+        // Gleiche Reihenfolge der Langfristigen in der Ansicht „Alle“.
+        XCTAssertEqual(order(result!.items).filter { ["l1", "l2", "l3"].contains($0) }, ["l3", "l1", "l2"])
+    }
+
+    /// Einziger sichtbarer Artikel: Ziehen ändert nichts, auch nicht die Stellung zu Ausgeblendeten.
+    func testMoveOnlyVisibleItemIsNoOp() {
+        let items = [item("a", ord: 1), item("l", ord: 2, lang: true), item("b", ord: 3)]
+        let rows = visibleRows(items, langfr: .langfristig)
+        XCTAssertEqual(rows.map(\.id), ["edeka|h:obst", "edeka|i:l"])
+        XCTAssertNil(ItemEditing.moveRows(
+            allItems: items, store: edeka, from: IndexSet(integer: 1), to: 1, mappings: [:], displayedRows: rows
+        ))
+        XCTAssertNil(ItemEditing.moveRows(
+            allItems: items, store: edeka, from: IndexSet(integer: 1), to: 2, mappings: [:], displayedRows: rows
+        ))
+    }
+
+    /// Dieselbe sichtbare Stelle (hinter dem Vorgänger, obwohl ein Ausgeblendeter dazwischen steht): No-Op.
+    func testDropOnSameVisibleSpotIsNoOpDespiteHiddenBetween() {
+        let items = [item("a", ord: 1), item("x", ord: 2, lang: true), item("b", ord: 3)]
+        let rows = visibleRows(items, langfr: .kurzfristig)
+        // B (2) hinter A: nach Entfernen = [h, A], dest 2 = Ende.
+        XCTAssertNil(ItemEditing.moveRows(
+            allItems: items, store: edeka, from: IndexSet(integer: 2), to: 2, mappings: [:], displayedRows: rows
+        ))
+    }
+
+    /// Abteilungswechsel in der gefilterten Ansicht: hinter dem sichtbaren Vorgänger der Zielabteilung.
+    func testMoveAcrossDeptInFilteredViewBehindVisiblePredecessor() {
+        let items = [
+            item("a", "obst", ord: 1), item("x", "obst", ord: 2, lang: true),
+            item("p", "brot", ord: 3), item("q", "brot", ord: 4, lang: true), item("r", "brot", ord: 5)
+        ]
+        let rows = visibleRows(items, langfr: .kurzfristig)
+        XCTAssertEqual(rows.map(\.id), ["edeka|h:obst", "edeka|i:a", "edeka|h:brot", "edeka|i:p", "edeka|i:r"])
+        // A zwischen P und R: nach Entfernen [h:obst, h:brot, P, R], dest 3 = R.
+        let result = ItemEditing.moveRows(
+            allItems: items, store: edeka, from: IndexSet(integer: 1), to: 3, mappings: [:], displayedRows: rows
+        )
+        XCTAssertEqual(result?.items.first { $0.id == "a" }?.dept, "brot")
+        XCTAssertEqual(result?.mappings[DepartmentGuesser.mappingKey("A")], "brot")
+        XCTAssertEqual(order(result!.items, dept: "brot"), ["p", "a", "q", "r"])
+        XCTAssertEqual(result?.items.first { $0.id == "a" }?.ord, 3.5)
+        XCTAssertEqual(order(result!.items, dept: "obst"), ["x"])
+    }
+
+    /// Lücke zu klein: Abteilung wird 1, 2, 3 … neu normalisiert, die Reihenfolge (auch zu Ausgeblendeten) bleibt.
+    func testMoveNormalizesWhenGapIsExhausted() {
+        let items = [
+            item("a", ord: 1), item("b", ord: 1 + 1e-9), item("c", ord: 5),
+            item("e", ord: 5.5, lang: true), item("d", ord: 6)
+        ]
+        let rows = visibleRows(items, langfr: .kurzfristig)
+        XCTAssertEqual(rows.map(\.id), ["edeka|h:obst", "edeka|i:a", "edeka|i:b", "edeka|i:c", "edeka|i:d"])
+        // D zwischen A und B: nach Entfernen [h, A, B, C], dest 2 = B.
+        let result = ItemEditing.moveRows(
+            allItems: items, store: edeka, from: IndexSet(integer: 4), to: 2, mappings: [:], displayedRows: rows
+        )
+        XCTAssertEqual(order(result!.items), ["a", "d", "b", "c", "e"])
+        let ords = order(result!.items).map { id in result!.items.first { $0.id == id }!.ord }
+        XCTAssertEqual(ords, [1, 2, 3, 4, 5])
+    }
+
+    /// Erledigte Artikel bleiben unten; ein offener Artikel klemmt vor die Erledigten, `ord` der Erledigten bleibt.
+    func testMoveInFilteredViewKeepsCompletedBlockAndOrd() {
+        let items = [
+            item("a", ord: 1), item("l", ord: 2, lang: true), item("b", ord: 3),
+            item("m", ord: 4, done: true), item("n", ord: 5, lang: true, done: true)
+        ]
+        // Kurzfristig, Erledigte sichtbar: [h, A, B, M]. A hinter M ziehen: nach Entfernen [h, B, M], dest 3.
+        let rows = visibleRows(items, langfr: .kurzfristig)
+        XCTAssertEqual(rows.map(\.id), ["edeka|h:obst", "edeka|i:a", "edeka|i:b", "edeka|i:m"])
+        let result = ItemEditing.moveRows(
+            allItems: items, store: edeka, from: IndexSet(integer: 1), to: 3, mappings: [:], displayedRows: rows
+        )
+        XCTAssertEqual(order(result!.items), ["l", "b", "a", "m", "n"])
+        XCTAssertEqual(result?.items.first { $0.id == "m" }?.ord, 4)
+        XCTAssertEqual(result?.items.first { $0.id == "n" }?.ord, 5)
+        XCTAssertEqual(result?.items.first { $0.id == "m" }?.done, true)
+    }
+
+    /// Abhaken und Zurücksetzen ändern `ord` nicht: der Artikel kehrt an seine Stelle in der gemeinsamen Reihenfolge zurück.
+    func testToggleAfterFractionalMoveKeepsOrdAndPlace() {
+        var state = AppState.seed
+        state.items = [item("a", ord: 1), item("x", ord: 2, lang: true), item("b", ord: 3), item("c", ord: 4)]
+        let store = ShoppingStore(state: state, enableSync: false)
+        store.moveWalkRows(from: IndexSet(integer: 3), to: 2, hidingCompleted: false, langfr: .kurzfristig)
+        XCTAssertEqual(store.groups.first { $0.dept == "obst" }?.items.map(\.id), ["a", "c", "x", "b"])
+        store.toggle("c")
+        XCTAssertEqual(store.state.items.first { $0.id == "c" }?.ord, 1.5)
+        store.toggle("c")
+        XCTAssertEqual(store.groups.first { $0.dept == "obst" }?.items.map(\.id), ["a", "c", "x", "b"])
+    }
+
+    /// Geh-Modus: Auge (Erledigte aus) und Stundenglas (kurz) zusammen; Ausgeblendete bleiben unangetastet.
+    func testMoveWalkRowsWithEyeAndLangfrFilter() {
+        var state = AppState.seed
+        state.items = [
+            item("a", ord: 1), item("l", ord: 2, lang: true), item("b", ord: 3),
+            item("m", ord: 4, done: true), item("n", ord: 5, lang: true, done: true)
+        ]
+        let store = ShoppingStore(state: state, enableSync: false)
+        let revision = store.state.listRevision
+        XCTAssertEqual(
+            visibleLabels(store.walkListRows(hidingCompleted: true, langfr: .kurzfristig)),
+            ["h:obst", "a", "b"]
+        )
+        // B (2) vor A: nach Entfernen [h, A], dest 1.
+        store.moveWalkRows(from: IndexSet(integer: 2), to: 1, hidingCompleted: true, langfr: .kurzfristig)
+        XCTAssertEqual(store.groups.first { $0.dept == "obst" }?.items.map(\.id), ["b", "a", "l", "m", "n"])
+        XCTAssertEqual(store.state.items.first { $0.id == "l" }?.ord, 2)
+        XCTAssertEqual(store.state.items.first { $0.id == "m" }?.done, true)
+        XCTAssertEqual(store.state.items.first { $0.id == "n" }?.done, true)
+        XCTAssertEqual(store.state.listRevision, revision + 1)
+    }
+
+    /// Edit-Modus: gleiche Logik über `moveEditRows(langfr:)`.
+    func testMoveEditRowsWithLangfrFilter() {
+        var state = AppState.seed
+        state.items = [item("a", ord: 1), item("l", ord: 2, lang: true), item("b", ord: 3)]
+        let store = ShoppingStore(state: state, enableSync: false)
+        // Langfristig-Ansicht: einziger Artikel, No-Op ohne Revisionssprung.
+        let revision = store.state.listRevision
+        store.moveEditRows(from: IndexSet(integer: 1), to: 1, langfr: .langfristig)
+        XCTAssertEqual(store.state.listRevision, revision)
+        XCTAssertEqual(store.groups.first { $0.dept == "obst" }?.items.map(\.id), ["a", "l", "b"])
+        // Kurzfristig-Ansicht: B vor A.
+        store.moveEditRows(from: IndexSet(integer: 2), to: 1, langfr: .kurzfristig)
+        XCTAssertEqual(store.groups.first { $0.dept == "obst" }?.items.map(\.id), ["b", "a", "l"])
+        XCTAssertEqual(store.state.listRevision, revision + 1)
+    }
+
+    /// Backup: gebrochene `ord`-Werte überstehen Export und Import; alte Integer-Backups bleiben lesbar.
+    func testBackupRoundTripKeepsFractionalOrd() throws {
+        var state = AppState.seed
+        state.items = [item("a", ord: 1), item("c", ord: 1.5), item("x", ord: 2, lang: true), item("b", ord: 0.375)]
+        let data = try BackupCodec.encodeExport(state)
+        let back = try BackupCodec.decode(data)
+        XCTAssertEqual(back.items.map(\.ord), [1, 1.5, 2, 0.375])
+        XCTAssertEqual(order(back.items), ["b", "a", "c", "x"])
+        // Lokale Datei (Watch-Sync / Persistenz) ebenso.
+        let local = try BackupCodec.decodeLocal(BackupCodec.encodeLocal(state))
+        XCTAssertEqual(local.items.map(\.ord), [1, 1.5, 2, 0.375])
+        // Altes Backup mit ganzzahligem `ord`.
+        let legacy = Data(#"{"kind":"einkauf-backup","v":1,"stores":[],"items":[{"id":"i1","name":"Milch","dept":"kuehlung","done":false,"added":5,"ord":3}]}"#.utf8)
+        XCTAssertEqual(try BackupCodec.decode(legacy).items.first?.ord, 3)
+    }
+
     private var edeka: Store { Store.seeds.first { $0.id == "edeka" }! }
 
     private var walkMoveItems: [Item] {

@@ -150,7 +150,8 @@ struct ContentView: View {
     }
 
     /// Geh-Modus: Langdruck-Ziehen ohne Edit-Chrome (iOS 17, `.onMove` ohne `editMode` active).
-    /// Indizes sind die sichtbare Liste: das Auge darf Erledigte ausblenden, das Stundenglas nicht.
+    /// Indizes sind die sichtbare Liste: Auge (Erledigte) und Stundenglas (kurz/lang) dürfen ausblenden;
+    /// Ziehen geht in jeder Ansicht, ausgeblendete Artikel behalten ihre Stelle.
     private var walkList: some View {
         List {
             ForEach(visibleWalkRows) { row in
@@ -164,7 +165,6 @@ struct ContentView: View {
                         }
                 case .item(_, let item):
                     walkRow(item)
-                        .moveDisabled(langfrFilter != .alle)
                         .deleteDisabled(true)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             EmptyView()
@@ -172,8 +172,12 @@ struct ContentView: View {
                 }
             }
             .onMove { source, destination in
-                guard langfrFilter == .alle else { return }
-                store.moveWalkRows(from: source, to: destination, hidingCompleted: hideCompleted)
+                store.moveWalkRows(
+                    from: source,
+                    to: destination,
+                    hidingCompleted: hideCompleted,
+                    langfr: langfrFilter
+                )
             }
         }
         .listStyle(.insetGrouped)
@@ -202,12 +206,10 @@ struct ContentView: View {
                         .accessibilityLabel(store.departmentTitle(dept))
                 case .item(_, let item):
                     editRow(item)
-                        .moveDisabled(langfrFilter != .alle)
                 }
             }
             .onMove { source, destination in
-                guard langfrFilter == .alle else { return }
-                store.moveEditRows(from: source, to: destination)
+                store.moveEditRows(from: source, to: destination, langfr: langfrFilter)
             }
             .onDelete { store.deleteEditRows(at: $0, langfr: langfrFilter) }
         }
