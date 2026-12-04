@@ -462,6 +462,22 @@ def test_sources() -> None:
     edit_list = extract_some_view(content, "editList")
     if ".onDelete" not in edit_list or "onMove" not in edit_list:
         fail("ContentView editList must keep onDelete swipe and onMove reorder")
+    if "onMove" not in walk_list or "moveWalkRows" not in walk_list:
+        fail("Geh-Modus list must attach onMove and call moveWalkRows")
+    if "editMode" in walk_list:
+        fail("Geh-Modus must not pin editMode (long-press drag without edit chrome)")
+    if "moveDisabled(langfrFilter" in walk_list or "guard langfrFilter == .alle" in walk_list:
+        fail("Geh-Modus drag must work in every hourglass view (Alle, kurzfristig, langfristig)")
+    if "langfr: langfrFilter" not in walk_list:
+        fail("Geh-Modus drag must pass the hourglass filter so hidden items are not index targets")
+    if "moveDisabled(langfrFilter" in edit_list or "guard langfrFilter == .alle" in edit_list:
+        fail("Edit drag must work in every hourglass view (Alle, kurzfristig, langfristig)")
+    if "moveEditRows(from: source, to: destination, langfr: langfrFilter)" not in edit_list:
+        fail("Edit drag must pass the hourglass filter to moveEditRows")
+    if "hidingCompleted: hideCompleted" not in walk_list:
+        fail("Geh-Modus drag must pass the eye filter so hidden completed rows are not index targets")
+    if "moveDisabled(true)" not in walk_list:
+        fail("Geh-Modus headers must be moveDisabled")
     if re.search(r'Picker\(\s*"Laden"', content):
         fail("toolbar must not use Picker for store selection")
     if "store.setStore(s.id)" not in content:
@@ -481,6 +497,17 @@ def test_sources() -> None:
     leading = content[content.find("placement: .topBarLeading"):content.find("placement: .topBarTrailing")]
     if 'accessibilityLabel("Laden")' not in leading:
         fail("store Menu must stay topBarLeading")
+    if "iphoneStoreLabel(langfr: langfrFilter)" not in leading:
+        fail("iPhone store Menu must show iphoneStoreLabel for the current LangfrFilter")
+    if "lineLimit(1)" not in leading or "minimumScaleFactor" not in leading:
+        fail("iPhone store label must stay one line and scale down")
+    if "iphoneStoreAccessibilityValue(langfr: langfrFilter)" not in leading:
+        fail("store Menu must expose the filtered offen/erledigt/gesamt via iphoneStoreAccessibilityValue")
+    label_at = leading.find("iphoneStoreLabel")
+    value_at = leading.find("iphoneStoreAccessibilityValue")
+    label_call = leading[label_at:value_at] if label_at >= 0 and value_at > label_at else ""
+    if "hideCompleted" in label_call:
+        fail("iPhone store label must not take hideCompleted (eye must not change the count)")
     if "eye.slash" in leading or "hideCompleted.toggle" in leading:
         fail("eye toggle must not replace the store Menu")
     if content.find("hideCompleted.toggle") < 0 or content.find("hideCompleted.toggle") > content.find('Button(store.walkMode ? "Edit"'):
@@ -490,6 +517,22 @@ def test_sources() -> None:
     editing = (ROOT / "Sources/Shared/ItemEditing.swift").read_text()
     if "func moveRows" not in editing:
         fail("ItemEditing missing cross-dept moveRows")
+    if "displayedRows" not in editing:
+        fail("ItemEditing.moveRows must accept the visible row list (displayedRows)")
+    if "func postRemovalDestination" not in editing:
+        fail("ItemEditing must convert SwiftUI onMove destinations (index before removal)")
+    if "func moveWalkRows" not in store:
+        fail("ShoppingStore missing moveWalkRows for Geh-Modus drag")
+    if "langfr: LangfrFilter" not in store.split("func moveWalkRows")[1].split("func applyRowMove")[0]:
+        fail("ShoppingStore.moveWalkRows must take the hourglass filter")
+    if "func moveEditRows(from source: IndexSet, to destination: Int, langfr: LangfrFilter" not in store:
+        fail("ShoppingStore.moveEditRows must take the hourglass filter")
+    if "enum OrdIndex" not in editing or "static func between" not in editing or "static func renumbered" not in editing:
+        fail("ItemEditing must contain the fractional order index (OrdIndex.between / renumbered)")
+    if "afterId" not in editing:
+        fail("ItemEditing.dropSlot must report the visible predecessor (afterId)")
+    if "Double(i + 1)" in editing.split("private static func applyDrop")[1].split("static func displayStructure")[0]:
+        fail("applyDrop must not renumber the whole list on every move (only the moved item gets a new ord)")
     if "Backup teilen" not in content:
         fail("overflow menu missing Backup teilen")
     if "Liste teilen" not in content:
@@ -550,8 +593,20 @@ def test_sources() -> None:
     if '.alert("Einkaufsliste speichern"' not in content:
         fail("save-list alert title must be Einkaufsliste speichern")
     desc = (ROOT / "Description.md").read_text()
-    if "Build 88" not in desc or "CURRENT_PROJECT_VERSION" not in desc:
-        fail("Description.md must name Build 88 / CURRENT_PROJECT_VERSION")
+    if "Build 93" not in desc or "CURRENT_PROJECT_VERSION" not in desc:
+        fail("Description.md must name Build 93 / CURRENT_PROJECT_VERSION")
+    if "OrdIndex" not in desc or "Bruchindex" not in desc:
+        fail("Description.md must document the shared fractional order index (OrdIndex)")
+    if "moveWalkRows" not in desc or "offen vor erledigt" not in desc:
+        fail("Description.md must document Geh-Modus moveWalkRows and open-before-completed sort")
+    if "iphoneStoreLabel" not in desc:
+        fail("Description.md must document the iPhone store label iphoneStoreLabel")
+    if "Nicht die Auge-/Stundenglas-Sicht" in desc:
+        fail("Description.md must not claim the iPhone store counter ignores the hourglass")
+    if "Stundenglas-Teilmenge" not in desc:
+        fail("Description.md must document that the iPhone store count follows the hourglass subset")
+    if "ändert die Klammerzahlen **nicht**" not in desc:
+        fail("Description.md must document that the eye does not change the iPhone store count")
     if "Titel **Einkaufsliste** (inline)" in desc:
         fail("Description.md must not document Einkaufsliste as iPhone nav title")
     if "Titel **To-Do** (inline)" in desc:
@@ -1078,10 +1133,30 @@ def test_sources() -> None:
         fail("ListGrouping missing walkListRows (store + position ids)")
     if "hidingCompleted" not in models:
         fail("ListGrouping.walkListRows must accept hidingCompleted")
+    if "if a.done != b.done { return !a.done }" not in models:
+        fail("ListGrouping.sortItems must order open items before completed")
     if "func visibleGroups" not in models:
         fail("ListGrouping missing visibleGroups for Geh-Modus and Liste teilen")
     if "func progressLabel(groups:" not in models:
         fail("ListGrouping missing progressLabel(groups:) for printed PDF rows")
+    if "func iphoneStoreLabel(langfr: LangfrFilter)" not in models:
+        fail("AppState iphoneStoreLabel must take LangfrFilter")
+    if "func iphoneStoreAccessibilityValue(langfr: LangfrFilter)" not in models:
+        fail("AppState iphoneStoreAccessibilityValue must take LangfrFilter")
+    if "var iphoneStoreLabel" in models:
+        fail("iphoneStoreLabel must follow LangfrFilter, not only the whole list")
+    if 'iphoneStoreLabel(langfr: .alle), "Edeka (6/0/6)"' not in tests:
+        fail("tests must cover iPhone store label Edeka (6/0/6) for Alle")
+    if 'iphoneStoreLabel(langfr: .alle), "Edeka (0/0/0)"' not in tests:
+        fail("tests must cover empty iPhone store label 0/0/0 for Alle")
+    if 'iphoneStoreLabel(langfr: .kurzfristig), "Edeka (2/2/4)"' not in tests:
+        fail("tests must cover kurzfristig store label including done items")
+    if 'iphoneStoreLabel(langfr: .langfristig), "Edeka (1/1/2)"' not in tests:
+        fail("tests must cover langfristig store label")
+    if 'iphoneStoreLabel(langfr: .kurzfristig), "Edeka (0/0/0)"' not in tests:
+        fail("tests must cover empty kurzfristig subset 0/0/0")
+    if "testHideCompletedDoesNotChangeIPhoneStoreLabel" not in tests:
+        fail("tests must show hideCompleted does not change the iPhone store count")
     if "ForEach(store.editRows" not in content:
         fail("iPhone Bearbeiten must still ForEach editRows")
     if "einkauf.iphone.hideCompleted" not in content:
@@ -1096,6 +1171,34 @@ def test_sources() -> None:
         fail("tests must cover removeMapping")
     if "testExportKeepsMappingsField" not in tests or "testFixtureKeepsMappingsAndExportUsesSameField" not in tests:
         fail("tests must cover backup still containing mappings (not a second field)")
+    if "testCompletedItemsSortBelowOpenInsideDept" not in tests:
+        fail("tests must sort completed items below open items inside a department")
+    if "testMoveWalkRowsWithHiddenCompletedReordersVisibleOpens" not in tests:
+        fail("tests must move walk rows while completed items are hidden")
+    if "testMoveWalkRowsWithHiddenCompletedCanChangeDept" not in tests:
+        fail("tests must move a walk row into another department while completed items are hidden")
+    for name in (
+        "testOrdIndexBetween",
+        "testMoveInKurzfristigViewLandsDirectlyBehindVisiblePredecessor",
+        "testMoveToTopInFilteredViewLandsBeforeVisibleSuccessor",
+        "testMoveToEndInFilteredViewStaysBeforeTrailingHiddenItem",
+        "testMoveInLangfristigViewKeepsHiddenKurzfristigInPlace",
+        "testMoveOnlyVisibleItemIsNoOp",
+        "testMoveAcrossDeptInFilteredViewBehindVisiblePredecessor",
+        "testMoveNormalizesWhenGapIsExhausted",
+        "testMoveWalkRowsWithEyeAndLangfrFilter",
+        "testMoveEditRowsWithLangfrFilter",
+        "testBackupRoundTripKeepsFractionalOrd",
+        "testPostRemovalDestinationMatchesArrayMove",
+        "testMoveDownToLastPlaceOfDeptDoesNotEnterNextDept",
+        "testMoveDownToLastPlaceInFilteredViewDoesNotEnterNextDept",
+        "testMoveWalkRowsDownToLastVisibleDoesNotEnterNextDept",
+        "testMoveEditRowsDownToLastPlaceDoesNotEnterNextDept",
+    ):
+        if name not in tests:
+            fail(f"tests must cover the shared order index in every hourglass view: {name}")
+    if "testToggleDoneDoesNotChangeOrdAndUncheckRestoresSlot" not in tests:
+        fail("tests must keep ord when toggling done and restore the slot when reopened")
     if "testWalkListRowsHidingCompletedDropsDoneItemsAndEmptyHeaders" not in tests:
         fail("tests must cover walkListRows hidingCompleted dropping done items and empty headers")
     if "testWalkListRowsHidingCompletedEmptyWhenAllDone" not in tests:
@@ -1122,8 +1225,18 @@ def test_sources() -> None:
         fail("ListGrouping.groups must walk StoreLayout.sanitized")
     if "shown = aisles.contains" in models or 'shown = aisles.contains(home) ? home : "sonstiges"' in models:
         fail("groups must not remap leftover depts into sonstiges")
-    if "CURRENT_PROJECT_VERSION = 88" not in pbx:
-        fail("CURRENT_PROJECT_VERSION must be 88")
+    if "CURRENT_PROJECT_VERSION = 93" not in pbx:
+        fail("CURRENT_PROJECT_VERSION must be 93")
+    if "CURRENT_PROJECT_VERSION = 92" in pbx:
+        fail("stale CURRENT_PROJECT_VERSION 92 still in pbxproj")
+    if "CURRENT_PROJECT_VERSION = 91" in pbx:
+        fail("stale CURRENT_PROJECT_VERSION 91 still in pbxproj")
+    if "CURRENT_PROJECT_VERSION = 90" in pbx:
+        fail("stale CURRENT_PROJECT_VERSION 90 still in pbxproj")
+    if "CURRENT_PROJECT_VERSION = 89" in pbx:
+        fail("stale CURRENT_PROJECT_VERSION 89 still in pbxproj")
+    if "CURRENT_PROJECT_VERSION = 88" in pbx:
+        fail("stale CURRENT_PROJECT_VERSION 88 still in pbxproj")
     if "CURRENT_PROJECT_VERSION = 87" in pbx:
         fail("stale CURRENT_PROJECT_VERSION 87 still in pbxproj")
     if "CURRENT_PROJECT_VERSION = 83" in pbx:
@@ -1272,13 +1385,23 @@ def test_sources() -> None:
         fail("stale CURRENT_PROJECT_VERSION 11 still in pbxproj")
     if "CURRENT_PROJECT_VERSION = 10" in pbx:
         fail("stale CURRENT_PROJECT_VERSION 10 still in pbxproj")
-    if "CURRENT_PROJECT_VERSION = 9" in pbx:
+    if "CURRENT_PROJECT_VERSION = 9;" in pbx:
         fail("stale CURRENT_PROJECT_VERSION 9 still in pbxproj")
     if "CURRENT_PROJECT_VERSION = 8;" in pbx:
         fail("stale CURRENT_PROJECT_VERSION 8 still in pbxproj")
     yml = (ROOT / "project.yml").read_text()
-    if "CURRENT_PROJECT_VERSION: 88" not in yml:
-        fail("project.yml CURRENT_PROJECT_VERSION must be 88")
+    if "CURRENT_PROJECT_VERSION: 93" not in yml:
+        fail("project.yml CURRENT_PROJECT_VERSION must be 93")
+    if "CURRENT_PROJECT_VERSION: 92" in yml:
+        fail("stale CURRENT_PROJECT_VERSION 92 still in project.yml")
+    if "CURRENT_PROJECT_VERSION: 91" in yml:
+        fail("stale CURRENT_PROJECT_VERSION 91 still in project.yml")
+    if "CURRENT_PROJECT_VERSION: 90" in yml:
+        fail("stale CURRENT_PROJECT_VERSION 90 still in project.yml")
+    if "CURRENT_PROJECT_VERSION: 89" in yml:
+        fail("stale CURRENT_PROJECT_VERSION 89 still in project.yml")
+    if "CURRENT_PROJECT_VERSION: 88" in yml:
+        fail("stale CURRENT_PROJECT_VERSION 88 still in project.yml")
     if "CURRENT_PROJECT_VERSION: 87" in yml:
         fail("stale CURRENT_PROJECT_VERSION 87 still in project.yml")
     if "CURRENT_PROJECT_VERSION: 83" in yml:
@@ -1427,7 +1550,7 @@ def test_sources() -> None:
         fail("stale CURRENT_PROJECT_VERSION 11 still in project.yml")
     if "CURRENT_PROJECT_VERSION: 10" in yml:
         fail("stale CURRENT_PROJECT_VERSION 10 still in project.yml")
-    if "CURRENT_PROJECT_VERSION: 9" in yml:
+    if re.search(r"CURRENT_PROJECT_VERSION: 9$", yml, re.M):
         fail("stale CURRENT_PROJECT_VERSION 9 still in project.yml")
     if re.search(r"CURRENT_PROJECT_VERSION: 8$", yml, re.M):
         fail("stale CURRENT_PROJECT_VERSION 8 still in project.yml")
@@ -1683,8 +1806,8 @@ def test_watch_complication() -> None:
         fail("tests must cover Gauge progress 0…1 including empty = 0")
     if "DEVELOPMENT_TEAM = WV26CSTDDR" not in pbx:
         fail("DEVELOPMENT_TEAM must stay WV26CSTDDR")
-    if pbx.count("CURRENT_PROJECT_VERSION = 88") < 8:
-        fail("all app/extension targets need CURRENT_PROJECT_VERSION 88")
+    if pbx.count("CURRENT_PROJECT_VERSION = 93") < 8:
+        fail("all app/extension targets need CURRENT_PROJECT_VERSION 93")
     circular = extract_some_view(widget, "circular")
     rectangular = extract_some_view(widget, "rectangular")
     inline = extract_some_view(widget, "inline")

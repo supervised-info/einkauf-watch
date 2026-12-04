@@ -364,6 +364,31 @@ struct AppState: Equatable, Codable, Sendable {
         "\(Self.clippedWatchStoreName(currentStore.name))  Einkauf \(progressLabel)"
     }
 
+    /// Offen/erledigt/gesamt der Stundenglas-Teilmenge. `alle` ist die ganze Liste
+    /// (gleiche Zahlen wie `progressLabel`). Erledigte der Teilmenge zählen mit;
+    /// die Augen-Anzeige ist hier kein Eingang.
+    private func storeProgressCounts(langfr: LangfrFilter) -> (open: Int, done: Int, total: Int) {
+        let subset = items.filter { langfr.matches($0) }
+        let done = subset.filter(\.done).count
+        return (subset.count - done, done, subset.count)
+    }
+
+    /// iPhone-Ladenfeld: `Name (offen/erledigt/gesamt)` der Stundenglas-Teilmenge.
+    /// Alle = ganze Liste. Kurzfristig nur `!langfr`, langfristig nur `langfr`.
+    /// Leere Teilmenge: `Name (0/0/0)`. Nicht `watchTitle`, nicht der Zähler `k (l)`.
+    /// Das Auge ändert diese Zahl nicht.
+    func iphoneStoreLabel(langfr: LangfrFilter) -> String {
+        let counts = storeProgressCounts(langfr: langfr)
+        return "\(currentStore.name) (\(counts.open)/\(counts.done)/\(counts.total))"
+    }
+
+    /// VoiceOver-Wert des Laden-Menüs, dieselben gefilterten Zahlen.
+    /// Das Accessibility-Label bleibt „Laden“.
+    func iphoneStoreAccessibilityValue(langfr: LangfrFilter) -> String {
+        let counts = storeProgressCounts(langfr: langfr)
+        return "\(currentStore.name), \(counts.open) offen, \(counts.done) erledigt, \(counts.total) gesamt"
+    }
+
     var complicationSnapshot: ComplicationSnapshot { .make(from: self) }
 
     /// Zeichenbudget vor „Einkauf oo/xx/yy“, passend für die 41mm-Leiste
@@ -702,7 +727,10 @@ enum ListGrouping {
         }
     }
 
+    /// Offen vor erledigt, danach `sortOrd`, `added`, Name (de).
+    /// `done` ändert `ord` nicht — Zurücksetzen auf offen stellt die ord-Stelle wieder her.
     static func sortItems(_ a: Item, _ b: Item) -> Bool {
+        if a.done != b.done { return !a.done }
         if a.sortOrd != b.sortOrd { return a.sortOrd < b.sortOrd }
         if a.added != b.added { return a.added < b.added }
         return a.name.compare(b.name, locale: Locale(identifier: "de")) == .orderedAscending

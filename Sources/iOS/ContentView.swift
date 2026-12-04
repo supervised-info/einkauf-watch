@@ -149,12 +149,16 @@ struct ContentView: View {
         .id(store.walkMode ? "einkauf-walk" : "einkauf-edit")
     }
 
+    /// Geh-Modus: Langdruck-Ziehen ohne Edit-Chrome (iOS 17, `.onMove` ohne `editMode` active).
+    /// Indizes sind die sichtbare Liste: Auge (Erledigte) und Stundenglas (kurz/lang) dürfen ausblenden;
+    /// Ziehen geht in jeder Ansicht, ausgeblendete Artikel behalten ihre Stelle.
     private var walkList: some View {
         List {
             ForEach(visibleWalkRows) { row in
                 switch row.line {
                 case .header(_, let dept):
                     walkHeader(dept)
+                        .moveDisabled(true)
                         .deleteDisabled(true)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             EmptyView()
@@ -167,10 +171,17 @@ struct ContentView: View {
                         }
                 }
             }
+            .onMove { source, destination in
+                store.moveWalkRows(
+                    from: source,
+                    to: destination,
+                    hidingCompleted: hideCompleted,
+                    langfr: langfrFilter
+                )
+            }
         }
         .listStyle(.insetGrouped)
         .einkaufListChrome()
-        .environment(\.editMode, .constant(.inactive))
         .id("walk|\(store.state.currentStoreId)|\(store.state.currentStore.layout.joined())")
     }
 
@@ -195,12 +206,10 @@ struct ContentView: View {
                         .accessibilityLabel(store.departmentTitle(dept))
                 case .item(_, let item):
                     editRow(item)
-                        .moveDisabled(langfrFilter != .alle)
                 }
             }
             .onMove { source, destination in
-                guard langfrFilter == .alle else { return }
-                store.moveEditRows(from: source, to: destination)
+                store.moveEditRows(from: source, to: destination, langfr: langfrFilter)
             }
             .onDelete { store.deleteEditRows(at: $0, langfr: langfrFilter) }
         }
@@ -354,10 +363,14 @@ struct ContentView: View {
                     }
                 }
             } label: {
-                Text(store.state.currentStore.name)
+                Text(store.state.iphoneStoreLabel(langfr: langfrFilter))
                     .einkaufToolbarChrome()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
             }
+            .layoutPriority(-1)
             .accessibilityLabel("Laden")
+            .accessibilityValue(store.state.iphoneStoreAccessibilityValue(langfr: langfrFilter))
         }
         ToolbarItem(placement: .topBarTrailing) {
             Button {
@@ -379,14 +392,14 @@ struct ContentView: View {
             .accessibilityLabel(langfrFilter.accessibilityLabel)
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button(store.walkMode ? "Edit" : "Geh-Modus") {
+            Button(store.walkMode ? "Edit" : "Show") {
                 if store.walkMode == false {
                     commitRename()
                 }
                 store.toggleWalkMode()
             }
             .einkaufToolbarChrome()
-            .accessibilityLabel(store.walkMode ? "Edit" : "Geh-Modus")
+            .accessibilityLabel(store.walkMode ? "Edit" : "Show")
             .accessibilityAddTraits(store.walkMode ? .isSelected : [])
         }
         ToolbarItem(placement: .topBarTrailing) {
